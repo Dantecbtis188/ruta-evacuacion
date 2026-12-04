@@ -223,7 +223,6 @@
   function nuevoDato(x, y, z, t) {
     S.sensorVivo = true;
     if (!S.plan || S.ver !== 'nav' || S.demo || !S.detector) return;
-    if (gpsActivo()) return;                 // con GPS bueno, el GPS manda y los pasos no se suman
     if (S.detector(x || 0, y || 0, z || 0, t || Date.now())) darPaso();
   }
   /* Dentro de la app Android, el propio teléfono manda el acelerómetro (el navegador interno no lo deja pasar) */
@@ -280,13 +279,16 @@
     if (!P.gps || !S.plan || S.ver !== 'nav' || S.demo || !(acc <= 35)) return;
     var m = P.gps.aMetros(lat, lon);
     S.gpsT = Date.now(); S.gpsAcc = acc;
-    S.gpsXY = S.gpsXY ? { x: S.gpsXY.x * 0.5 + m.x * 0.5, y: S.gpsXY.y * 0.5 + m.y * 0.5 } : m;     // suaviza los saltos del GPS
+    S.gpsXY = S.gpsXY ? { x: S.gpsXY.x * 0.3 + m.x * 0.7, y: S.gpsXY.y * 0.3 + m.y * 0.7 } : m;     // suaviza los saltos del GPS
     var q = S.gpsXY, dest = P.nodos[S.plan.destino.id];
     if (Math.hypot(q.x - dest.x, q.y - dest.y) <= Math.max(6, acc)) { S.fuera = 0; irA(S.plan.total); return; }
     var pr = proyectar(q.x, q.y), tol = Math.max(14, 1.5 * acc);
     if (pr.dist <= tol) {
       S.fuera = 0;
-      if (pr.d >= S.dMax - 3) { S.atras = 0; if (pr.d > S.d + 1) irA(pr.d); }
+      /* Los pasos mueven al monito entre lecturas del GPS; el GPS lo corrige: si va atrasado lo alcanza y si se adelantó o la persona se regresó, lo jala de vuelta */
+      if (pr.d > S.d + 0.8) irA(pr.d);
+      else if (pr.d < S.d - 2) irA(S.d + (pr.d - S.d) * 0.6);
+      if (pr.d >= S.dMax - 3) S.atras = 0;
       else if (pr.d < S.dMax - 12 && ++S.atras >= 3) avisoContrario();
     } else if (++S.fuera >= 3) recalcular(q);
   };

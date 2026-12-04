@@ -238,7 +238,7 @@ public class MainActivity extends Activity {
         ubicacion = (LocationManager) getSystemService(LOCATION_SERVICE);
         try {
             if (ubicacion != null && ubicacion.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                ubicacion.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, escuchaGps);
+                ubicacion.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500, 0, escuchaGps);
             }
         } catch (SecurityException e) {
             // sin permiso: la app sigue con los pasos
