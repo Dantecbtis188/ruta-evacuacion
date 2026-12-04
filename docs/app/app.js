@@ -114,6 +114,47 @@
     } else { iniciar(id); }
   }
 
+
+  /* ---------- Cámara para escanear el QR (solo en la pantalla de inicio, sin ruta) ---------- */
+  var esc = { stream: null, timer: null, vivo: false };
+  function cerrarCamara() {
+    esc.vivo = false; clearTimeout(esc.timer);
+    if (esc.stream) { esc.stream.getTracks().forEach(function (t) { t.stop(); }); esc.stream = null; }
+    $('escaner').hidden = true;
+  }
+  function abrirCamara() {
+    var md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia || typeof jsQR !== 'function') { $('msgInicio').textContent = 'Este teléfono no deja abrir la cámara aquí. Use la cámara normal del celular para escanear el cartel.'; return; }
+    $('escMsg').textContent = 'Apunte la cámara al código QR del cartel.';
+    $('escaner').hidden = false; esc.vivo = true;
+    md.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (st) {
+      if (!esc.vivo) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+      esc.stream = st; var v = $('video'); v.srcObject = st; v.play();
+      hablar('Cámara abierta. Apunte al código QR del cartel.');
+      var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+      (function leer() {
+        if (!esc.vivo) return;
+        if (v.videoWidth > 0) {
+          var w = Math.min(560, v.videoWidth), hh = Math.round(w * v.videoHeight / v.videoWidth);
+          cv.width = w; cv.height = hh; cx.drawImage(v, 0, 0, w, hh);
+          var r = null; try { r = jsQR(cx.getImageData(0, 0, w, hh).data, w, hh, { inversionAttempts: 'attemptBoth' }); } catch (e) {}
+          if (r && r.data) {
+            var id = idDeCodigo(r.data);
+            if (id) { cerrarCamara(); iniciar(id); return; }
+            $('escMsg').textContent = 'Ese código no es de un cartel de evacuación. Pruebe con otro.';
+          }
+        }
+        esc.timer = setTimeout(leer, 120);
+      })();
+    }, function () {
+      cerrarCamara();
+      var t = 'No se pudo abrir la cámara. Revise que la app tenga permiso de cámara, o use la cámara normal del celular.';
+      $('msgInicio').textContent = t; hablar(t);
+    });
+  }
+  $('btnCam').addEventListener('click', abrirCamara);
+  $('escCerrar').addEventListener('click', cerrarCamara);
+
   /* ---------- Avance automático ---------- */
   function irA(d) {
     if (!S.plan) return;

@@ -18,6 +18,8 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.speech.tts.TextToSpeech;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -32,7 +34,7 @@ import java.util.Locale;
  *  - La página calcula la ruta y la dice en voz alta. La voz y la vibración las hace el propio Android
  *    (TextToSpeech y Vibrator) porque el WebView no deja hablar ni vibrar sin que se toque la pantalla.
  *  - "Llamar al 911" abre el marcador del teléfono.
- * No pide cámara: el QR se escanea con la cámara normal del celular.
+ * La cámara solo se usa desde el botón de la pantalla de inicio (cuando no hay ruta) para escanear un QR.
  */
 public class MainActivity extends Activity {
 
@@ -40,6 +42,8 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private boolean ttsListo = false;
     private static final int PEDIR_UBICACION = 20;
+    private static final int PEDIR_CAMARA = 21;
+    private PermissionRequest permisoCamara = null;
     private LocationManager ubicacion;
     private SensorManager sensores;
     private long ultimoDato = 0;
@@ -101,6 +105,27 @@ public class MainActivity extends Activity {
         ajustes.setJavaScriptEnabled(true);                 // la app es una página con JavaScript
         ajustes.setDomStorageEnabled(true);
         web.addJavascriptInterface(new Voz(), "AndroidVoz");
+
+        // La cámara del botón "Escanear": la página pide la cámara y aquí se pide el permiso a Android.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest pedido) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean quiereCamara = false;
+                        for (String r : pedido.getResources()) if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) quiereCamara = true;
+                        if (!quiereCamara) { pedido.deny(); return; }
+                        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            pedido.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                        } else {
+                            permisoCamara = pedido;
+                            requestPermissions(new String[]{Manifest.permission.CAMERA}, PEDIR_CAMARA);
+                        }
+                    }
+                });
+            }
+        });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -224,6 +249,11 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int codigo, String[] permisos, int[] resultados) {
         super.onRequestPermissionsResult(codigo, permisos, resultados);
         if (codigo == PEDIR_UBICACION) iniciarGps();
+        if (codigo == PEDIR_CAMARA && permisoCamara != null) {
+            boolean si = resultados.length > 0 && resultados[0] == PackageManager.PERMISSION_GRANTED;
+            if (si) permisoCamara.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else permisoCamara.deny();
+            permisoCamara = null;
+        }
     }
 
     @Override

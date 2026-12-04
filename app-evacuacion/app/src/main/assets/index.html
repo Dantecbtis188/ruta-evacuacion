@@ -15,8 +15,17 @@
     <h2>Escanee un cartel</h2>
     <p id="msgInicio" role="status"></p>
     <div class="fila"><a class="boton peligro" href="tel:911">Llamar al 911</a></div>
+    <div class="fila"><button id="btnCam" type="button" class="primario">📷 Escanear código QR del cartel</button></div>
     <p id="aviso" class="aviso"></p>
   </section>
+
+  <!-- Cámara para escanear (solo desde la pantalla de inicio, cuando no hay ruta) -->
+  <div id="escaner" hidden role="dialog" aria-label="Escáner de código QR">
+    <video id="video" playsinline muted></video>
+    <div id="mira" aria-hidden="true"></div>
+    <p id="escMsg" role="status">Apunte la cámara al código QR del cartel.</p>
+    <button id="escCerrar" type="button">Cerrar cámara</button>
+  </div>
 
   <!-- Ruta en marcha (todo automático) -->
   <section id="nav" hidden>
@@ -32,6 +41,7 @@
   </section>
 </main>
 
+<script src="jsQR.js"></script>
 <script src="plantel.js"></script>
 <script src="motor.js"></script>
 <script src="app.js"></script>
