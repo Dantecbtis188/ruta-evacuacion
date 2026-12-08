@@ -14,7 +14,7 @@
   var aj = { voz: true, lenta: false, vibrar: true };
   var VEL = 1.1;                             // metros por segundo que se suponen al caminar (solo si el teléfono no cuenta pasos)
 
-  var S = { plan: null, idx: 0, d: 0, sim: false, detector: null, wake: null, ver: null, px: null, cam: null,
+  var S = { buscando: false, porGps: false, plan: null, idx: 0, d: 0, sim: false, detector: null, wake: null, ver: null, px: null, cam: null,
             sensorVivo: false, t0: 0, tAviso: 0, tUlt: 0, demo: false,
             rumbo: null, tRumbo: 0, votos: [], buenos: 0, mal: false, deuda: 0, tMal: 0 };
   var reducir = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -81,14 +81,16 @@
   function introduccion() {
     var pl = S.plan, dst = pl.destino;
     var t = P.precaucion + ' ';
+    if (S.porGps) t += 'Su ubicación se detectó con el GPS. ';
     if (dst.tipo === 'refugio') t += 'No hay una salida sin escaleras cerca. Vaya al área de resguardo. ';
     else t += 'La salida más cercana es ' + dst.nombre + ', a ' + Math.round(pl.total) + ' metros. ';
     return t;
   }
 
   /* ---------- Iniciar o corregir la ruta desde un cartel ---------- */
-  function iniciar(id) {
-    var plan = Motor.planear(G, id, { sinEscaleras: false });
+  function iniciar(id, opc) {
+    var o2 = { sinEscaleras: false }; if (opc) for (var k0 in opc) o2[k0] = opc[k0];
+    var plan = Motor.planear(G, id, o2);
     if (plan.error) {
       var t = plan.error + ' Llame al ' + P.telefono + ' o pida ayuda a una persona cercana.';
       $('msgInicio').textContent = t; ver('inicio'); hablar(t); return;
@@ -140,7 +142,7 @@
           var r = null; try { r = jsQR(cx.getImageData(0, 0, w, hh).data, w, hh, { inversionAttempts: 'attemptBoth' }); } catch (e) {}
           if (r && r.data) {
             var id = idDeCodigo(r.data);
-            if (id) { cerrarCamara(); iniciar(id); return; }
+            if (id) { cerrarCamara(); S.buscando = false; S.porGps = false; iniciar(id); return; }
             $('escMsg').textContent = 'Ese código no es de un cartel de evacuación. Pruebe con otro.';
           }
         }
@@ -154,6 +156,48 @@
   }
   $('btnCam').addEventListener('click', abrirCamara);
   $('escCerrar').addEventListener('click', cerrarCamara);
+
+
+  /* ---------- QR universal: sin cartel, la app busca dónde está la persona con el GPS ---------- */
+  function distASegmento(x, y, A, B) {
+    var vx = B.x - A.x, vy = B.y - A.y, L2 = vx * vx + vy * vy, t = L2 > 0 ? Math.max(0, Math.min(1, ((x - A.x) * vx + (y - A.y) * vy) / L2)) : 0;
+    return Math.hypot(x - (A.x + t * vx), y - (A.y + t * vy));
+  }
+  function buscarUbicacion() {
+    S.buscando = true; S.tBusca = Date.now();
+    var t = P.gps ? 'Buscando su ubicación con el GPS. Quédese donde hay cielo abierto, sin moverse, unos segundos.' : 'Escanee el código QR de un cartel de evacuación. La app le dirá en voz alta cómo llegar a la salida más cercana.';
+    $('msgInicio').textContent = t; ver('inicio'); hablar(t);
+    clearTimeout(S.tEspera);
+    if (P.gps) S.tEspera = setTimeout(function () {
+      if (!S.buscando) return;
+      var u = 'No se pudo encontrar su ubicación. Salga a un lugar abierto o toque el botón de la cámara y escanee un cartel.';
+      $('msgInicio').textContent = u; hablar(u);
+    }, 25000);
+  }
+  function ubicarPorGps(m) {
+    var mejor = null, md = 1e9;
+    P.aristas.forEach(function (e) {
+      var d = distASegmento(m.x, m.y, P.nodos[e.a], P.nodos[e.b]);
+      if (d < md) { md = d; mejor = e; }
+    });
+    if (!mejor || md > 45) {
+      var u = 'Parece que no está dentro del plantel. Acérquese a un pasillo o escanee un cartel.';
+      if ($('msgInicio').textContent !== u) { $('msgInicio').textContent = u; hablar(u); }
+      return;
+    }
+    var opc = { sinEscaleras: false, previo: 'Con el teléfono apuntando al frente' };
+    if (S.rumbo !== null && Date.now() - S.tRumbo < 5000) opc.mira = (S.rumbo - (P.norte_foto || 0) + 360) % 360;
+    var mejorPlan = null, mejorCosto = 1e9;
+    [mejor.a, mejor.b].forEach(function (id) {
+      var n = P.nodos[id], pl = Motor.planear(G, id, opc);
+      if (pl.error) return;
+      var costo = pl.total + Math.hypot(m.x - n.x, m.y - n.y);
+      if (costo < mejorCosto) { mejorCosto = costo; mejorPlan = id; }
+    });
+    if (!mejorPlan) return;
+    S.buscando = false; clearTimeout(S.tEspera); S.porGps = true;
+    iniciar(mejorPlan, opc);
+  }
 
   /* ---------- Avance automático ---------- */
   function irA(d) {
@@ -276,6 +320,7 @@
   }
   /* Llega una lectura del GPS (la manda la app Android, o el navegador). */
   window.__gps = function (lat, lon, acc) {
+    if (P.gps && S.buscando && !S.plan && acc <= 20) { var m0 = P.gps.aMetros(lat, lon); S.gpsT = Date.now(); S.gpsAcc = acc; S.gpsXY = m0; ubicarPorGps(m0); return; }
     if (!P.gps || !S.plan || S.ver !== 'nav' || S.demo || !(acc <= 15)) return;      // dentro de un edificio el GPS falla: se ignora y se usan los pasos
     var m = P.gps.aMetros(lat, lon);
     S.gpsT = Date.now(); S.gpsAcc = acc;
@@ -503,7 +548,8 @@
   /* Si la app ya estaba abierta y escanean otro cartel (con la cámara del celular), llega un nuevo #cartel */
   window.addEventListener('hashchange', function () {
     var id = idDeCodigo(location.hash.replace(/^#/, ''));
-    if (id) alEscanear(id);
+    if (id) { S.porGps = false; S.buscando = false; alEscanear(id); }
+    else if (!S.plan) buscarUbicacion();
   });
 
   /* En el navegador (no en la app) el teléfono exige un toque antes de dejar hablar: con tocar la pantalla una vez, empieza la voz */
@@ -520,7 +566,7 @@
   var inicial = idDeCodigo(location.search) || idDeCodigo(location.hash) || idDeCodigo(location.hash.replace(/^#/, ''));
   ver('inicio');
   if (inicial) iniciar(inicial);
-  else { $('msgInicio').textContent = 'Escanee el código QR de un cartel de evacuación con la cámara de su celular. La app le dirá en voz alta cómo llegar a la salida más cercana.'; hablar($('msgInicio').textContent); }
+  else buscarUbicacion();
 
   /* Para pruebas */
   window.__app = { fondo: fondoCroquis, colores: colores, iniciar: iniciar, S: S, idDeCodigo: idDeCodigo, aj: aj };

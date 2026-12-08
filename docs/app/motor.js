@@ -98,7 +98,7 @@ var Motor = (function () {
     var finId = camino.length ? camino[camino.length - 1].hacia : origenId;
 
     /* pasos de la ruta: se juntan los pasillos que siguen derecho */
-    var pasos = [], i = 0, rumboAct = (ini.mira === undefined ? null : ini.mira), cum = 0;
+    var pasos = [], i = 0, rumboAct = (opc && opc.mira !== undefined && opc.mira !== null) ? opc.mira : (ini.mira === undefined ? null : ini.mira), cum = 0;
     while (i < camino.length) {
       var e = camino[i], desde = P.nodos[e.de], hacia = P.nodos[e.hacia];
       if (e.tipo === 'escalera' || e.tipo === 'rampa') {
@@ -128,7 +128,7 @@ var Motor = (function () {
       var nombreFin = P.nodos[finTramo].nombre ? ' hasta ' + P.nodos[finTramo].nombre : '';
       var npasos = Math.max(1, Math.round(m / paso));
       var dist = 'avance ' + metrosTxt(m) + ', unos ' + npasos + ' pasos' + nombreFin;
-      var previo = primero ? 'Con el cartel de frente' : '';
+      var previo = primero ? ((opc && opc.previo) || 'Con el cartel de frente') : '';
       var texto;
       if (giro.frase) texto = (previo ? previo + ', ' + giro.frase : cap(giro.frase)) + ' y ' + dist + '.';
       else texto = (previo ? previo + ', ' : 'Siga de frente: ') + dist + '.';
