@@ -276,7 +276,7 @@
   }
   /* Llega una lectura del GPS (la manda la app Android, o el navegador). */
   window.__gps = function (lat, lon, acc) {
-    if (!P.gps || !S.plan || S.ver !== 'nav' || S.demo || !(acc <= 35)) return;
+    if (!P.gps || !S.plan || S.ver !== 'nav' || S.demo || !(acc <= 15)) return;      // dentro de un edificio el GPS falla: se ignora y se usan los pasos
     var m = P.gps.aMetros(lat, lon);
     S.gpsT = Date.now(); S.gpsAcc = acc;
     S.gpsXY = S.gpsXY ? { x: S.gpsXY.x * 0.3 + m.x * 0.7, y: S.gpsXY.y * 0.3 + m.y * 0.7 } : m;     // suaviza los saltos del GPS
@@ -290,7 +290,7 @@
       else if (pr.d < S.d - 2) irA(S.d + (pr.d - S.d) * 0.6);
       if (pr.d >= S.dMax - 3) S.atras = 0;
       else if (pr.d < S.dMax - 12 && ++S.atras >= 3) avisoContrario();
-    } else if (++S.fuera >= 3) recalcular(q);
+    } else if (++S.fuera >= 5) recalcular(q);
   };
   if (!nativo && navigator.geolocation && P.gps) {
     try { navigator.geolocation.watchPosition(function (p) { window.__gps(p.coords.latitude, p.coords.longitude, p.coords.accuracy); }, function () {}, { enableHighAccuracy: true, maximumAge: 0 }); } catch (e) {}
@@ -313,7 +313,11 @@
 
   /* ---------- Croquis: foto aérea + ruta + monito caminando ---------- */
   var E = P.escala || 0.1;                       // metros por pixel de la foto
+  var _col = null, _colT = 0;
   function colores() {
+    var ahora = Date.now(); if (_col && ahora - _colT < 1000) return _col; _colT = ahora; return (_col = coloresLeer());
+  }
+  function coloresLeer() {
     var cs = getComputedStyle(document.documentElement), f = function (n) { return cs.getPropertyValue(n).trim(); };
     return { texto: f('--texto'), ruta: f('--ruta'), salida: f('--salida'), persona: f('--persona'), fondo: f('--tarjeta'), acento: f('--acento'), sobre: f('--sobre-acento'), foco: f('--foco'), mapa: f('--mapa'), pasillo: f('--pasillo'), pborde: f('--pasillo-borde'), edif: f('--edif'), eborde: f('--edif-borde'), techada: f('--techada'), verde: f('--verde-z'), calle: f('--calle-z'), est: f('--est-z'), alterna: f('--alterna') };
   }
@@ -386,7 +390,9 @@
     });
     S.altPlan = S.plan; S.alt = res; return res;
   }
+  var fondoC = { cv: null, llave: '' };
   function dibujar() {
+    var t = performance.now(); if (S.tDib && t - S.tDib < 33) { requestAnimationFrame(dibujar); return; } S.tDib = t;     // máximo ~30 cuadros por segundo
     var cv = $('croquis'); if (!S.plan || cv.offsetParent === null) return;
     var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
@@ -406,7 +412,15 @@
     var cambia = Math.abs(tesc - cam.s) > 0.002 || Math.abs(tcx - cam.x) > 0.6 || Math.abs(tcy - cam.y) > 0.6;
 
     /* croquis */
-    fondoCroquis(c, X, Y, cam.s, K, W, H);
+    var sq = Math.max(0.2, Math.round(cam.s * 25) / 25), llave = sq + '|' + dpr + '|' + K.mapa + K.edif + K.pasillo + K.texto;
+    if (!fondoC.cv || fondoC.llave !== llave) {          // el fondo se dibuja una sola vez y se reutiliza (así la app no se traba)
+      var px2 = Math.min(dpr, 2), cc = document.createElement('canvas'); cc.width = Math.ceil(fw * sq * px2); cc.height = Math.ceil(fh * sq * px2);
+      var cx2 = cc.getContext('2d'); cx2.scale(px2, px2);
+      fondoCroquis(cx2, function (u) { return u * sq; }, function (v) { return v * sq; }, sq, K, fw * sq, fh * sq);
+      fondoC.cv = cc; fondoC.llave = llave;
+    }
+    c.fillStyle = K.mapa; c.fillRect(0, 0, W, H);
+    c.drawImage(fondoC.cv, X(0), Y(0), fw * cam.s, fh * cam.s);
     /* rutas hacia las demás salidas: naranja, rayitas cortas y más delgadas que la ruta principal */
     c.lineCap = 'round'; c.lineJoin = 'round';
     otrasRutas().forEach(function (r) {
